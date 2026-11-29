@@ -3,7 +3,6 @@ import {
   OPERATOR_TYPES_2,
   OPERATOR_TYPES_3,
   OPERATOR_TYPES_6,
-  OPERATOR_TYPES_7,
   CAPTAIN_OPERATOR_TYPES,
 } from './operators';
 
@@ -858,5 +857,3 @@ export const DELAYED_TRIGGERS = [
 ];
 
 export const DEFAULT_TRIGGER = DELAYED_TRIGGERS[0].key;
-
-export { OPERATOR_TYPES_7 };

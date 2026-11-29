@@ -45,8 +45,7 @@ class AutomationRules::ConditionValidationService
     if conversation_filter || contact_filter || message_filter
       operation_valid?(condition, conversation_filter || contact_filter || message_filter)
     else
-      custom_attribute_present?(key, condition['custom_attribute_type']) &&
-        (!%w[is_greater_than is_less_than].include?(condition['filter_operator']) || numeric_attribute?(key, condition['custom_attribute_type'], condition))
+      custom_attribute_present?(key, condition['custom_attribute_type'])
     end
   end
 
@@ -55,7 +54,6 @@ class AutomationRules::ConditionValidationService
 
     # attribute changed is a special case
     return true if filter_operator == 'attribute_changed'
-    return true if %w[is_greater_than is_less_than equal_to].include?(filter_operator) && numeric_attribute?(condition['attribute_key'], condition['custom_attribute_type'], condition)
 
     filter['filter_operators'].include?(filter_operator)
   end
@@ -66,33 +64,5 @@ class AutomationRules::ConditionValidationService
     @account.custom_attribute_definitions.where(
       attribute_model: attribute_model
     ).find_by(attribute_key: attribute_key).present?
-  end
-
-  def numeric_attribute?(key, attribute_model, condition = nil)
-    is_num = %w[employee_count monthly_revenue].include?(key) ||
-             @account.custom_attribute_definitions.find_by(attribute_key: key)&.attribute_display_type == 'number'
-
-    if is_num
-      if condition && condition['values']&.first.present?
-        begin
-          Float(condition['values'].first)
-          return true
-        rescue ArgumentError, TypeError
-          return false
-        end
-      end
-      return true
-    end
-
-    if condition && condition['values']&.first.present?
-      begin
-        Float(condition['values'].first)
-        return true
-      rescue ArgumentError, TypeError
-        # not a number
-      end
-    end
-
-    false
   end
 end
