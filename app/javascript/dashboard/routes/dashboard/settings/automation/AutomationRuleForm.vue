@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useConfig } from 'dashboard/composables/useConfig';
 import { useOperators } from 'dashboard/components-next/filter/operators';
+import { OPERATOR_TYPES_7 } from './operators';
 import NextButton from 'dashboard/components-next/button/Button.vue';
 import SidePanel from 'dashboard/components-next/side-panel/SidePanel.vue';
 import {
@@ -86,7 +87,7 @@ const INPUT_TYPE_MAP = {
   date: 'date',
 };
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const { accountId, isCloudFeatureEnabled, isOnChatwootCloud } = useAccount();
 const { isEnterprise } = useConfig();
 const { operators } = useOperators();
@@ -231,8 +232,13 @@ const getTranslatedAttributes = (type, event) => {
       ['contact_custom_attribute', 'conversation_custom_attribute'].includes(
         attribute.key
       );
+    let filterOperators = attribute.filterOperators;
+    if (attribute.attributeDisplayType === 'number' || attribute.inputType === 'number') {
+      filterOperators = OPERATOR_TYPES_7;
+    }
     return {
       ...attribute,
+      filterOperators,
       name: skipTranslation
         ? attribute.name
         : t(`AUTOMATION.ATTRIBUTES.${attribute.name}`),
@@ -271,9 +277,17 @@ const filterTypes = computed(() => {
     const filterOperators = (attr.filterOperators || []).map(op => {
       const enriched = operators.value[op.value];
       if (enriched) return enriched;
+      const translationKey = `FILTER.OPERATOR_LABELS.${op.value}`;
+      const automationTranslationKey = `AUTOMATION.OPERATOR_LABELS.${op.value}`;
+      let label = op.label;
+      if (te && te(translationKey)) {
+        label = t(translationKey);
+      } else if (te && te(automationTranslationKey)) {
+        label = t(automationTranslationKey);
+      }
       return {
         value: op.value,
-        label: t(`FILTER.OPERATOR_LABELS.${op.value}`),
+        label,
         hasInput: true,
         inputOverride: null,
         icon: h('span', { class: 'i-ph-equals-bold !text-n-blue-11' }),

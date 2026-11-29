@@ -432,5 +432,99 @@ RSpec.describe AutomationRules::ConditionsFilterService do
         expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
       end
     end
+
+    context 'with numeric custom attributes' do
+      before do
+        create(:custom_attribute_definition,
+               attribute_key: 'employee_count',
+               account: account,
+               attribute_model: 'conversation_attribute',
+               attribute_display_type: 'number')
+      end
+
+      it 'returns true when greater_than condition matches' do
+        conversation.update(custom_attributes: { employee_count: 150 })
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'greater_than',
+            'custom_attribute_type': 'conversation_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+      end
+
+      it 'returns false when greater_than condition does not match' do
+        conversation.update(custom_attributes: { employee_count: 50 })
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'greater_than',
+            'custom_attribute_type': 'conversation_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+
+      it 'returns true when less_than condition matches' do
+        conversation.update(custom_attributes: { employee_count: 50 })
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'less_than',
+            'custom_attribute_type': 'conversation_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+      end
+
+      it 'returns true when equal_to condition matches' do
+        conversation.update(custom_attributes: { employee_count: 100 })
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'equal_to',
+            'custom_attribute_type': 'conversation_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+      end
+
+      it 'fails gracefully and returns false when custom attribute value is non-numeric' do
+        conversation.update(custom_attributes: { employee_count: 'not_a_number' })
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'greater_than',
+            'custom_attribute_type': 'conversation_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+
+      it 'fails gracefully and returns false when custom attribute value is empty' do
+        conversation.update(custom_attributes: { employee_count: '' })
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'greater_than',
+            'custom_attribute_type': 'conversation_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+    end
   end
 end
