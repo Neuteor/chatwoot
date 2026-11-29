@@ -72,8 +72,12 @@ class AutomationRules::ConditionsFilterService < FilterService
     elsif message_filter
       @query_string += message_query_string(message_filter, query_hash.with_indifferent_access, current_index)
     elsif custom_attribute(query_hash['attribute_key'], @account, query_hash['custom_attribute_type'])
-      # send table name according to attribute key right now we are supporting contact based custom attribute filter
-      @query_string += custom_attribute_query(query_hash.with_indifferent_access, query_hash['custom_attribute_type'], current_index)
+      if numeric_custom_attribute?(query_hash['attribute_key'], query_hash['custom_attribute_type'])
+        @query_string += numeric_custom_attribute_query(query_hash.with_indifferent_access, current_index)
+      else
+        # send table name according to attribute key right now we are supporting contact based custom attribute filter
+        @query_string += custom_attribute_query(query_hash.with_indifferent_access, query_hash['custom_attribute_type'], current_index)
+      end
     end
   end
 
@@ -210,5 +214,46 @@ class AutomationRules::ConditionsFilterService < FilterService
 
     records = records.where(messages: { id: @options[:message].id }) if @options[:message].present?
     records
+  end
+
+  def numeric_custom_attribute?(attribute_key, attribute_model)
+    model = attribute_model.presence || 'conversation_attribute'
+    definition = @account.custom_attribute_definitions.find_by(
+      attribute_key: attribute_key,
+      attribute_model: model
+    )
+    definition&.attribute_display_type == 'number'
+  end
+
+  def numeric_custom_attribute_query(query_hash, current_index)
+    attribute_key = query_hash['attribute_key']
+    attribute_model = query_hash['custom_attribute_type']
+    table_name = attribute_model == 'contact_attribute' ? 'contacts' : 'conversations'
+    operator = query_hash['filter_operator']
+    query_operator = query_hash['query_operator']
+
+    val = query_hash['values']&.first
+    unless valid_numeric_value?(val)
+      return " 1=0 #{query_operator} "
+    end
+
+    @filter_values["value_#{current_index}"] = val.to_f
+
+    sql_operator = case operator
+                   when 'greater_than' then '>'
+                   when 'less_than' then '<'
+                   when 'equal_to' then '='
+                   else '='
+                   end
+
+    " (CASE WHEN #{table_name}.custom_attributes ->> '#{attribute_key}' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN CAST(#{table_name}.custom_attributes ->> '#{attribute_key}' AS numeric) ELSE NULL END) #{sql_operator} :value_#{current_index} #{query_operator} "
+  end
+
+  def valid_numeric_value?(value)
+    return false if value.nil?
+    Float(value.to_s)
+    true
+  rescue ArgumentError, TypeError
+    false
   end
 end

@@ -148,6 +148,11 @@
       "CANCEL": "Cancel",
       "RESET_MESSAGE": "Changing event type will reset the conditions and events you have added below"
     },
+    "OPERATOR_LABELS": {
+      "equal_to": "Equal to",
+      "greater_than": "Greater than",
+      "less_than": "Less than"
+    },
     "CONDITION": {
       "DELETE_MESSAGE": "You need to have atleast one condition to save",
       "CONTACT_CUSTOM_ATTR_LABEL": "Contact Custom Attributes",
