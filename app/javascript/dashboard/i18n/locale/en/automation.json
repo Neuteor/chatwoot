@@ -1,5 +1,17 @@
 {
+  "FILTER": {
+    "OPERATOR_LABELS": {
+      "is_greater_than": "Is greater than",
+      "is_less_than": "Is less than",
+      "equal_to": "Equal to"
+    }
+  },
   "AUTOMATION": {
+    "OPERATORS": {
+      "is_greater_than": "Is greater than",
+      "is_less_than": "Is less than",
+      "equal_to": "Equal to"
+    },
     "HEADER": "Automation",
     "DESCRIPTION": "Automation can replace and streamline existing processes that require manual effort, such as adding labels and assigning conversations to the most suitable agent. This allows the team to focus on their strengths while reducing time spent on routine tasks.",
     "LEARN_MORE": "Learn more about automation",

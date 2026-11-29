@@ -59,11 +59,27 @@ class AutomationRules::ConditionsFilterService < FilterService
   end
 
   def apply_filter(query_hash, current_index)
-    conversation_filter = @conversation_filters[query_hash['attribute_key']]
-    contact_filter = @contact_filters[query_hash['attribute_key']]
-    message_filter = @message_filters[query_hash['attribute_key']]
+    attribute_key = query_hash['attribute_key']
+    filter_operator = query_hash['filter_operator']
+    query_operator = query_hash['query_operator']
 
-    if query_hash['attribute_key'] == Captain::AutomationConditionService::ATTRIBUTE_KEY
+    is_numeric_op = %w[is_greater_than is_less_than].include?(filter_operator)
+    custom_attr = custom_attribute_definition(attribute_key, query_hash['custom_attribute_type'])
+    is_numeric_custom_attr = custom_attr.present? && %w[number decimal integer].include?(custom_attr.attribute_display_type)
+
+    if is_numeric_op || (is_numeric_custom_attr && %w[equal_to not_equal_to].include?(filter_operator))
+      sql = numeric_filter_query(query_hash, custom_attr, current_index)
+      if sql
+        @query_string += " #{sql} #{query_operator} "
+        return
+      end
+    end
+
+    conversation_filter = @conversation_filters[attribute_key]
+    contact_filter = @contact_filters[attribute_key]
+    message_filter = @message_filters[attribute_key]
+
+    if attribute_key == Captain::AutomationConditionService::ATTRIBUTE_KEY
       @query_string += captain_query_string(query_hash, current_index)
     elsif conversation_filter
       @query_string += conversation_query_string('conversations', conversation_filter, query_hash.with_indifferent_access, current_index)
@@ -71,7 +87,7 @@ class AutomationRules::ConditionsFilterService < FilterService
       @query_string += contact_query_string(contact_filter, query_hash.with_indifferent_access, current_index)
     elsif message_filter
       @query_string += message_query_string(message_filter, query_hash.with_indifferent_access, current_index)
-    elsif custom_attribute(query_hash['attribute_key'], @account, query_hash['custom_attribute_type'])
+    elsif custom_attribute(attribute_key, @account, query_hash['custom_attribute_type'])
       # send table name according to attribute key right now we are supporting contact based custom attribute filter
       @query_string += custom_attribute_query(query_hash.with_indifferent_access, query_hash['custom_attribute_type'], current_index)
     end
@@ -210,5 +226,77 @@ class AutomationRules::ConditionsFilterService < FilterService
 
     records = records.where(messages: { id: @options[:message].id }) if @options[:message].present?
     records
+  end
+
+  def custom_attribute_definition(attribute_key, attribute_model)
+    attribute_model = attribute_model.presence || 'contact_attribute'
+    @account.custom_attribute_definitions.where(
+      attribute_model: attribute_model
+    ).find_by(attribute_key: attribute_key)
+  end
+
+  def get_column_expression(query_hash, custom_attr)
+    attribute_key = query_hash['attribute_key']
+
+    if custom_attr.present?
+      table_name = custom_attr.attribute_model == 'conversation_attribute' ? 'conversations' : 'contacts'
+      return "#{table_name}.custom_attributes ->> '#{attribute_key}'"
+    end
+
+    conversation_filter = @conversation_filters[attribute_key]
+    contact_filter = @contact_filters[attribute_key]
+    message_filter = @message_filters[attribute_key]
+
+    if conversation_filter
+      if conversation_filter['attribute_type'] == 'additional_attributes'
+        "conversations.additional_attributes ->> '#{attribute_key}'"
+      else
+        "conversations.#{attribute_key}"
+      end
+    elsif contact_filter
+      if contact_filter['attribute_type'] == 'additional_attributes'
+        "contacts.additional_attributes ->> '#{attribute_key}'"
+      else
+        "contacts.#{attribute_key}"
+      end
+    elsif message_filter
+      "messages.#{attribute_key}"
+    else
+      "contacts.custom_attributes ->> '#{attribute_key}'"
+    end
+  end
+
+  def numeric_filter_query(query_hash, custom_attr, current_index)
+    column_expr = get_column_expression(query_hash, custom_attr)
+    filter_operator = query_hash['filter_operator']
+    val = query_hash['values']&.first
+
+    if filter_operator == 'is_present'
+      return "#{column_expr} IS NOT NULL AND #{column_expr} != ''"
+    elsif filter_operator == 'is_not_present'
+      return "#{column_expr} IS NULL OR #{column_expr} = ''"
+    end
+
+    begin
+      compare_val = Float(val)
+    rescue ArgumentError, TypeError
+      return "1=0"
+    end
+
+    @filter_values["value_#{current_index}"] = compare_val
+    safe_numeric_expr = "CASE WHEN #{column_expr}::text ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN CAST(#{column_expr} AS numeric) ELSE NULL END"
+
+    case filter_operator
+    when 'is_greater_than'
+      "#{safe_numeric_expr} > :value_#{current_index}"
+    when 'is_less_than'
+      "#{safe_numeric_expr} < :value_#{current_index}"
+    when 'equal_to'
+      "#{safe_numeric_expr} = :value_#{current_index}"
+    when 'not_equal_to'
+      "#{safe_numeric_expr} != :value_#{current_index}"
+    else
+      nil
+    end
   end
 end

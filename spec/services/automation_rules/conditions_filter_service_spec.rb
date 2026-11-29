@@ -432,5 +432,69 @@ RSpec.describe AutomationRules::ConditionsFilterService do
         expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
       end
     end
+
+    context 'when conditions based on numeric custom attributes' do
+      let!(:custom_attr) do
+        create(:custom_attribute_definition,
+               attribute_key: 'employee_count',
+               account: account,
+               attribute_model: 'contact_attribute',
+               attribute_display_type: 'number')
+      end
+
+      before do
+        conversation.contact.update(custom_attributes: { employee_count: 150 })
+      end
+
+      it 'returns true when greater than matches' do
+        rule.update!(conditions: [
+          { 'values': [100], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'is_greater_than', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+      end
+
+      it 'returns false when greater than does not match' do
+        rule.update!(conditions: [
+          { 'values': [200], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'is_greater_than', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+
+      it 'returns true when less than matches' do
+        rule.update!(conditions: [
+          { 'values': [200], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'is_less_than', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+      end
+
+      it 'returns false when less than does not match' do
+        rule.update!(conditions: [
+          { 'values': [100], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'is_less_than', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+
+      it 'returns true when equal to matches' do
+        rule.update!(conditions: [
+          { 'values': [150], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'equal_to', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+      end
+
+      it 'fails gracefully when attribute value is non-numeric' do
+        conversation.contact.update(custom_attributes: { employee_count: 'not-a-number' })
+        rule.update!(conditions: [
+          { 'values': [100], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'is_greater_than', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+
+      it 'fails gracefully when threshold value is non-numeric' do
+        rule.update!(conditions: [
+          { 'values': ['invalid'], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'is_greater_than', 'custom_attribute_type': 'contact_attribute' }
+        ])
+        expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+      end
+    end
   end
 end

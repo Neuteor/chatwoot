@@ -45,7 +45,14 @@ class AutomationRules::ConditionValidationService
     if conversation_filter || contact_filter || message_filter
       operation_valid?(condition, conversation_filter || contact_filter || message_filter)
     else
-      custom_attribute_present?(key, condition['custom_attribute_type'])
+      custom_attr = custom_attribute_definition(key, condition['custom_attribute_type'])
+      return false if custom_attr.blank?
+
+      if %w[number decimal integer].include?(custom_attr.attribute_display_type)
+        valid_numeric_condition?(condition)
+      else
+        true
+      end
     end
   end
 
@@ -64,5 +71,31 @@ class AutomationRules::ConditionValidationService
     @account.custom_attribute_definitions.where(
       attribute_model: attribute_model
     ).find_by(attribute_key: attribute_key).present?
+  end
+
+  def custom_attribute_definition(attribute_key, attribute_model)
+    attribute_model = attribute_model.presence || self.class::ATTRIBUTE_MODEL
+
+    @account.custom_attribute_definitions.where(
+      attribute_model: attribute_model
+    ).find_by(attribute_key: attribute_key)
+  end
+
+  def valid_numeric_condition?(condition)
+    operator = condition['filter_operator']
+    return false unless %w[equal_to not_equal_to is_greater_than is_less_than is_present is_not_present].include?(operator)
+    return true if %w[is_present is_not_present].include?(operator)
+
+    values = condition['values']
+    return false if values.blank?
+
+    values.all? { |val| valid_numeric_value?(val) }
+  end
+
+  def valid_numeric_value?(value)
+    Float(value)
+    true
+  rescue ArgumentError, TypeError
+    false
   end
 end
