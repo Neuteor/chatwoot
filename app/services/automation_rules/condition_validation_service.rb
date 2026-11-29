@@ -45,8 +45,13 @@ class AutomationRules::ConditionValidationService
     if conversation_filter || contact_filter || message_filter
       operation_valid?(condition, conversation_filter || contact_filter || message_filter)
     else
-      custom_attribute_present?(key, condition['custom_attribute_type'])
+      custom_attribute_present?(key, condition['custom_attribute_type']) && valid_custom_attribute_operator?(condition)
     end
+  end
+
+  def valid_custom_attribute_operator?(condition)
+    allowed_operators = %w[equal_to not_equal_to is_present is_not_present is_greater_than is_less_than greater_than less_than contains does_not_contain]
+    allowed_operators.include?(condition['filter_operator'])
   end
 
   def operation_valid?(condition, filter)

@@ -58,7 +58,102 @@ class AutomationRules::ConditionsFilterService < FilterService
     end
   end
 
+  def numeric_attribute?(attribute_key, custom_attribute_type)
+    models = custom_attribute_type.present? ? [custom_attribute_type] : %w[conversation_attribute contact_attribute]
+    return true if @account.custom_attribute_definitions.where(
+      attribute_key: attribute_key,
+      attribute_model: models
+    ).where(attribute_display_type: %w[number decimal]).exists?
+
+    filter = @conversation_filters[attribute_key] || @contact_filters[attribute_key] || @message_filters[attribute_key]
+    if filter
+      return true if %w[number decimal integer].include?(filter['data_type'])
+    end
+
+    false
+  end
+
+  def attribute_sql_expression(query_hash)
+    attribute_key = query_hash['attribute_key']
+    custom_attribute_type = query_hash['custom_attribute_type']
+
+    if custom_attribute_type.present?
+      table_name = custom_attribute_type == 'conversation_attribute' ? 'conversations' : 'contacts'
+      "#{table_name}.custom_attributes ->> '#{attribute_key}'"
+    elsif @conversation_filters[attribute_key]
+      current_filter = @conversation_filters[attribute_key]
+      if current_filter['attribute_type'] == 'additional_attributes'
+        "conversations.additional_attributes ->> '#{attribute_key}'"
+      else
+        "conversations.#{attribute_key}"
+      end
+    elsif @contact_filters[attribute_key]
+      current_filter = @contact_filters[attribute_key]
+      if current_filter['attribute_type'] == 'additional_attributes'
+        "contacts.additional_attributes ->> '#{attribute_key}'"
+      else
+        "contacts.#{attribute_key}"
+      end
+    elsif @message_filters[attribute_key]
+      current_filter = @message_filters[attribute_key]
+      attribute_key = 'processed_message_content' if attribute_key == 'content'
+      attribute_key = 'private' if attribute_key == 'private_note'
+      "messages.#{attribute_key}"
+    else
+      defn = @account.custom_attribute_definitions.find_by(attribute_key: attribute_key)
+      if defn
+        table_name = defn.attribute_model == 'conversation_attribute' ? 'conversations' : 'contacts'
+        "#{table_name}.custom_attributes ->> '#{attribute_key}'"
+      else
+        nil
+      end
+    end
+  end
+
+  def safe_numeric_query(query_hash, current_index)
+    expr = attribute_sql_expression(query_hash)
+    return "" if expr.nil?
+
+    operator = query_hash['filter_operator']
+    query_operator = query_hash['query_operator'] || 'AND'
+
+    sql_operator = case operator
+                   when 'greater_than', 'is_greater_than'
+                     '>'
+                   when 'less_than', 'is_less_than'
+                     '<'
+                   when 'equal_to'
+                     '='
+                   else
+                     nil
+                   end
+
+    return "" if sql_operator.nil?
+
+    val = query_hash['values']&.first
+    numeric_val = Float(val) rescue nil
+
+    if numeric_val.nil?
+      " 1 = 0 #{query_operator} "
+    else
+      @filter_values["value_#{current_index}"] = numeric_val
+      " (CASE WHEN #{expr} ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN CAST(#{expr} AS numeric) ELSE NULL END) #{sql_operator} :value_#{current_index} #{query_operator} "
+    end
+  end
+
   def apply_filter(query_hash, current_index)
+    operator = query_hash['filter_operator']
+    attribute_key = query_hash['attribute_key']
+    custom_attribute_type = query_hash['custom_attribute_type']
+
+    is_numeric_op = %w[greater_than less_than is_greater_than is_less_than].include?(operator) ||
+                    (operator == 'equal_to' && numeric_attribute?(attribute_key, custom_attribute_type))
+
+    if is_numeric_op
+      @query_string += safe_numeric_query(query_hash, current_index)
+      return
+    end
+
     conversation_filter = @conversation_filters[query_hash['attribute_key']]
     contact_filter = @contact_filters[query_hash['attribute_key']]
     message_filter = @message_filters[query_hash['attribute_key']]

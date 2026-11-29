@@ -154,6 +154,11 @@
       "CONVERSATION_CUSTOM_ATTR_LABEL": "Conversation Custom Attributes",
       "PLACEHOLDERS": {
         "CAPTAIN": "Describe what to look for, e.g. customer wants to cancel"
+      },
+      "OPERATORS": {
+        "GREATER_THAN": "Greater than",
+        "LESS_THAN": "Less than",
+        "EQUAL_TO": "Equal to"
       }
     },
     "ACTION": {
