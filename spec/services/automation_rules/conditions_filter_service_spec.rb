@@ -228,6 +228,88 @@ RSpec.describe AutomationRules::ConditionsFilterService do
       end
     end
 
+    context 'when conditions based on numeric comparison' do
+      before do
+        create(:custom_attribute_definition,
+               attribute_key: 'employee_count',
+               account: account,
+               attribute_model: 'contact_attribute',
+               attribute_display_type: 'number')
+        create(:custom_attribute_definition,
+               attribute_key: 'monthly_revenue',
+               account: account,
+               attribute_model: 'conversation_attribute',
+               attribute_display_type: 'number')
+      end
+
+      context 'with greater_than operator' do
+        before do
+          rule.conditions = [
+            { 'values': ['100'], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'greater_than', 'custom_attribute_type': 'contact_attribute' }
+          ]
+          rule.save
+        end
+
+        it 'returns true when attribute value is greater than threshold' do
+          conversation.contact.update!(custom_attributes: { 'employee_count' => 150 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+        end
+
+        it 'returns false when attribute value is less than or equal to threshold' do
+          conversation.contact.update!(custom_attributes: { 'employee_count' => 50 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+
+        it 'fails gracefully and returns false when attribute value is non-numeric' do
+          conversation.contact.update!(custom_attributes: { 'employee_count' => 'not-a-number' })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+
+        it 'fails gracefully and returns false when attribute value is empty' do
+          conversation.contact.update!(custom_attributes: {})
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+      end
+
+      context 'with less_than operator' do
+        before do
+          rule.conditions = [
+            { 'values': ['50.5'], 'attribute_key': 'monthly_revenue', 'query_operator': nil, 'filter_operator': 'less_than', 'custom_attribute_type': 'conversation_attribute' }
+          ]
+          rule.save
+        end
+
+        it 'returns true when attribute value is less than threshold' do
+          conversation.update!(custom_attributes: { 'monthly_revenue' => 20.5 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+        end
+
+        it 'returns false when attribute value is greater than or equal to threshold' do
+          conversation.update!(custom_attributes: { 'monthly_revenue' => 100.0 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+      end
+
+      context 'with equal_to operator on numeric custom attribute' do
+        before do
+          rule.conditions = [
+            { 'values': ['100.0'], 'attribute_key': 'monthly_revenue', 'query_operator': nil, 'filter_operator': 'equal_to', 'custom_attribute_type': 'conversation_attribute' }
+          ]
+          rule.save
+        end
+
+        it 'returns true when attribute value is equal to threshold' do
+          conversation.update!(custom_attributes: { 'monthly_revenue' => 100 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+        end
+
+        it 'returns false when attribute value is not equal to threshold' do
+          conversation.update!(custom_attributes: { 'monthly_revenue' => 100.1 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+      end
+    end
+
     context 'when conditions based on messages attributes' do
       context 'when filter_operator is equal_to' do
         before do

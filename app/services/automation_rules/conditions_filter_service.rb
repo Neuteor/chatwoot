@@ -59,6 +59,14 @@ class AutomationRules::ConditionsFilterService < FilterService
   end
 
   def apply_filter(query_hash, current_index)
+    q_hash = query_hash.with_indifferent_access
+    if numeric_comparison?(q_hash)
+      result = evaluate_numeric_comparison(q_hash)
+      @filter_values["value_#{current_index}"] = result
+      @query_string += " :value_#{current_index} #{q_hash['query_operator']} "
+      return
+    end
+
     conversation_filter = @conversation_filters[query_hash['attribute_key']]
     contact_filter = @contact_filters[query_hash['attribute_key']]
     message_filter = @message_filters[query_hash['attribute_key']]
@@ -199,6 +207,91 @@ class AutomationRules::ConditionsFilterService < FilterService
       entity: 'Conversation',
       table_name: 'conversations'
     }
+  end
+
+  def numeric_comparison?(query_hash)
+    q_hash = query_hash.with_indifferent_access
+    operator = q_hash['filter_operator']
+    return true if %w[greater_than less_than is_greater_than is_less_than].include?(operator)
+
+    if operator == 'equal_to'
+      definition = custom_attribute_definition(q_hash['attribute_key'], q_hash['custom_attribute_type'])
+      return true if definition&.attribute_display_type == 'number'
+    end
+
+    false
+  end
+
+  def custom_attribute_definition(attribute_key, attribute_model)
+    attribute_model = attribute_model.presence || 'conversation_attribute'
+    @account.custom_attribute_definitions.find_by(
+      attribute_key: attribute_key,
+      attribute_model: attribute_model
+    )
+  end
+
+  def retrieve_attribute_value(query_hash)
+    q_hash = query_hash.with_indifferent_access
+    key = q_hash['attribute_key']
+    custom_type = q_hash['custom_attribute_type']
+
+    if custom_type.present?
+      if custom_type == 'conversation_attribute'
+        return @conversation.custom_attributes&.[](key)
+      elsif custom_type == 'contact_attribute'
+        return @conversation.contact&.custom_attributes&.[](key)
+      end
+    end
+
+    if @conversation.custom_attributes&.key?(key)
+      return @conversation.custom_attributes[key]
+    end
+    if @conversation.contact&.custom_attributes&.key?(key)
+      return @conversation.contact.custom_attributes[key]
+    end
+
+    if @conversation.additional_attributes&.key?(key)
+      return @conversation.additional_attributes[key]
+    end
+    if @conversation.contact&.additional_attributes&.key?(key)
+      return @conversation.contact.additional_attributes[key]
+    end
+
+    if @conversation.respond_to?(key)
+      return @conversation.send(key)
+    end
+    if @conversation.contact&.respond_to?(key)
+      return @conversation.contact.send(key)
+    end
+
+    nil
+  end
+
+  def evaluate_numeric_comparison(query_hash)
+    q_hash = query_hash.with_indifferent_access
+    raw_val = retrieve_attribute_value(q_hash)
+    return false if raw_val.blank?
+
+    attr_val = Float(raw_val) rescue nil
+    return false if attr_val.nil?
+
+    threshold_raw = q_hash['values']&.first
+    return false if threshold_raw.blank?
+
+    threshold_val = Float(threshold_raw) rescue nil
+    return false if threshold_val.nil?
+
+    operator = q_hash['filter_operator']
+    case operator
+    when 'greater_than', 'is_greater_than'
+      attr_val > threshold_val
+    when 'less_than', 'is_less_than'
+      attr_val < threshold_val
+    when 'equal_to'
+      attr_val == threshold_val
+    else
+      false
+    end
   end
 
   def base_relation

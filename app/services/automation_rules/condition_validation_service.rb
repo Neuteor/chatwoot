@@ -15,7 +15,7 @@ class AutomationRules::ConditionValidationService
 
   def perform
     @rule.conditions.each do |condition|
-      return false unless valid_condition?(condition) && valid_query_operator?(condition)
+      return false unless valid_condition?(condition) && valid_query_operator?(condition) && valid_numeric_value?(condition)
     end
 
     true
@@ -54,8 +54,44 @@ class AutomationRules::ConditionValidationService
 
     # attribute changed is a special case
     return true if filter_operator == 'attribute_changed'
+    return true if %w[greater_than less_than is_greater_than is_less_than].include?(filter_operator)
 
     filter['filter_operators'].include?(filter_operator)
+  end
+
+  def valid_numeric_value?(condition)
+    cond = condition.with_indifferent_access
+    operator = cond['filter_operator']
+    is_numeric_op = %w[greater_than less_than is_greater_than is_less_than].include?(operator)
+
+    is_numeric_attr = false
+    key = cond['attribute_key']
+    custom_type = cond['custom_attribute_type']
+    definition = custom_attribute_definition(key, custom_type)
+    if definition&.attribute_display_type == 'number'
+      is_numeric_attr = true
+    end
+
+    if is_numeric_op || (is_numeric_attr && %w[equal_to not_equal_to].include?(operator))
+      val = cond['values']&.first
+      return false if val.blank?
+      begin
+        Float(val)
+        true
+      rescue ArgumentError, TypeError
+        false
+      end
+    else
+      true
+    end
+  end
+
+  def custom_attribute_definition(attribute_key, attribute_model)
+    attribute_model = attribute_model.presence || self.class::ATTRIBUTE_MODEL
+    @account.custom_attribute_definitions.find_by(
+      attribute_key: attribute_key,
+      attribute_model: attribute_model
+    )
   end
 
   def custom_attribute_present?(attribute_key, attribute_model)
