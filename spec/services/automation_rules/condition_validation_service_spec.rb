@@ -133,5 +133,54 @@ RSpec.describe AutomationRules::ConditionValidationService do
         expect(described_class.new(rule).perform).to be(false)
       end
     end
+
+    context 'with numeric custom attribute and numeric operators' do
+      before do
+        create(:custom_attribute_definition,
+               attribute_key: 'employee_count',
+               account: account,
+               attribute_model: 'contact_attribute',
+               attribute_display_type: 'number')
+      end
+
+      it 'returns true for greater_than operator' do
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'greater_than',
+            'custom_attribute_type': 'contact_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule).perform).to be(true)
+      end
+
+      it 'returns true for less_than operator' do
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'less_than',
+            'custom_attribute_type': 'contact_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule).perform).to be(true)
+      end
+
+      it 'returns false for invalid operator' do
+        rule.conditions = [
+          {
+            'values': ['100'],
+            'attribute_key': 'employee_count',
+            'filter_operator': 'invalid_operator',
+            'custom_attribute_type': 'contact_attribute'
+          }
+        ]
+        rule.save
+        expect(described_class.new(rule).perform).to be(false)
+      end
+    end
   end
 end

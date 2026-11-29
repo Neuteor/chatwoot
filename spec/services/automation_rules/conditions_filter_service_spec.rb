@@ -432,5 +432,103 @@ RSpec.describe AutomationRules::ConditionsFilterService do
         expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
       end
     end
+
+    context 'when conditions based on numeric comparison operators' do
+      before do
+        create(:custom_attribute_definition,
+               attribute_key: 'employee_count',
+               account: account,
+               attribute_model: 'contact_attribute',
+               attribute_display_type: 'number')
+
+        create(:custom_attribute_definition,
+               attribute_key: 'monthly_revenue',
+               account: account,
+               attribute_model: 'conversation_attribute',
+               attribute_display_type: 'decimal')
+      end
+
+      context 'with greater_than operator' do
+        before do
+          rule.conditions = [
+            {
+              'values': ['100'],
+              'attribute_key': 'employee_count',
+              'filter_operator': 'greater_than',
+              'custom_attribute_type': 'contact_attribute'
+            }
+          ]
+          rule.save
+        end
+
+        it 'returns true when value is greater' do
+          conversation.contact.update(custom_attributes: { employee_count: 150 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+        end
+
+        it 'returns false when value is less or equal' do
+          conversation.contact.update(custom_attributes: { employee_count: 50 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+
+        it 'fails gracefully with non-numeric value' do
+          conversation.contact.update(custom_attributes: { employee_count: 'invalid_number' })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+
+        it 'fails gracefully with empty value' do
+          conversation.contact.update(custom_attributes: { employee_count: nil })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+      end
+
+      context 'with less_than operator' do
+        before do
+          rule.conditions = [
+            {
+              'values': ['500.5'],
+              'attribute_key': 'monthly_revenue',
+              'filter_operator': 'less_than',
+              'custom_attribute_type': 'conversation_attribute'
+            }
+          ]
+          rule.save
+        end
+
+        it 'returns true when value is less' do
+          conversation.update(custom_attributes: { monthly_revenue: 200.1 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+        end
+
+        it 'returns false when value is greater or equal' do
+          conversation.update(custom_attributes: { monthly_revenue: 600.0 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+      end
+
+      context 'with equal_to operator on numeric attribute' do
+        before do
+          rule.conditions = [
+            {
+              'values': ['100'],
+              'attribute_key': 'employee_count',
+              'filter_operator': 'equal_to',
+              'custom_attribute_type': 'contact_attribute'
+            }
+          ]
+          rule.save
+        end
+
+        it 'returns true when value is equal (even with float representation)' do
+          conversation.contact.update(custom_attributes: { employee_count: 100.0 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(true)
+        end
+
+        it 'returns false when value is not equal' do
+          conversation.contact.update(custom_attributes: { employee_count: 101 })
+          expect(described_class.new(rule, conversation, { changed_attributes: {} }).perform).to be(false)
+        end
+      end
+    end
   end
 end

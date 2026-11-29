@@ -72,6 +72,14 @@ export const OPERATOR_TYPES_4 = [
     value: 'is_less_than',
     label: 'Is less than',
   },
+  {
+    value: 'greater_than',
+    label: 'Greater than',
+  },
+  {
+    value: 'less_than',
+    label: 'Less than',
+  },
 ];
 
 export const OPERATOR_TYPES_5 = [
