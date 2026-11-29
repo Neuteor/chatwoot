@@ -45,7 +45,7 @@ class AutomationRules::ConditionValidationService
     if conversation_filter || contact_filter || message_filter
       operation_valid?(condition, conversation_filter || contact_filter || message_filter)
     else
-      custom_attribute_present?(key, condition['custom_attribute_type'])
+      custom_attribute_valid?(condition)
     end
   end
 
@@ -55,14 +55,26 @@ class AutomationRules::ConditionValidationService
     # attribute changed is a special case
     return true if filter_operator == 'attribute_changed'
 
+    return true if %w[greater_than less_than equal_to].include?(filter_operator) && %w[number integer decimal].include?(filter['data_type'])
+
     filter['filter_operators'].include?(filter_operator)
   end
 
-  def custom_attribute_present?(attribute_key, attribute_model)
-    attribute_model = attribute_model.presence || self.class::ATTRIBUTE_MODEL
+  def custom_attribute_valid?(condition)
+    key = condition['attribute_key']
+    attribute_model = condition['custom_attribute_type'].presence || self.class::ATTRIBUTE_MODEL
+    filter_operator = condition['filter_operator']
 
-    @account.custom_attribute_definitions.where(
+    definition = @account.custom_attribute_definitions.where(
       attribute_model: attribute_model
-    ).find_by(attribute_key: attribute_key).present?
+    ).find_by(attribute_key: key)
+
+    return false if definition.blank?
+
+    if %w[greater_than less_than].include?(filter_operator)
+      return definition.attribute_display_type == 'number'
+    end
+
+    true
   end
 end

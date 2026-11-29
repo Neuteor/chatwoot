@@ -4,7 +4,47 @@ RSpec.describe AutomationRules::ConditionValidationService do
   let(:account) { create(:account) }
   let(:rule) { create(:automation_rule, account: account) }
 
-  describe '#perform' do
+  describe '#perform'
+    context 'with numeric comparison operators' do
+      before do
+        create(:custom_attribute_definition,
+               attribute_key: 'employee_count',
+               account: account,
+               attribute_model: 'contact_attribute',
+               attribute_display_type: 'number')
+      end
+
+      it 'returns true for valid numeric custom attribute with greater_than' do
+        rule.conditions = [
+          { 'values': ['100'], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'greater_than', 'custom_attribute_type': 'contact_attribute' }
+        ]
+        rule.save
+        expect(described_class.new(rule).perform).to be(true)
+      end
+
+      it 'returns true for valid numeric custom attribute with less_than' do
+        rule.conditions = [
+          { 'values': ['100'], 'attribute_key': 'employee_count', 'query_operator': nil, 'filter_operator': 'less_than', 'custom_attribute_type': 'contact_attribute' }
+        ]
+        rule.save
+        expect(described_class.new(rule).perform).to be(true)
+      end
+
+      it 'returns false for non-numeric custom attribute with greater_than' do
+        create(:custom_attribute_definition,
+               attribute_key: 'company_name_custom',
+               account: account,
+               attribute_model: 'contact_attribute',
+               attribute_display_type: 'text')
+
+        rule.conditions = [
+          { 'values': ['100'], 'attribute_key': 'company_name_custom', 'query_operator': nil, 'filter_operator': 'greater_than', 'custom_attribute_type': 'contact_attribute' }
+        ]
+        rule.save
+        expect(described_class.new(rule).perform).to be(false)
+      end
+    end
+
     context 'with standard attributes' do
       before do
         rule.conditions = [

@@ -178,6 +178,11 @@ class AutomationRules::ConditionsFilterService < FilterService
 
   def matches?(captain_answers)
     @captain_answers = captain_answers
+
+    if use_ruby_evaluation?
+      return evaluate_conditions_in_ruby
+    end
+
     @query_string = ''
     @filter_values = {}
     @attribute_changed_query_filter = []
@@ -199,6 +204,202 @@ class AutomationRules::ConditionsFilterService < FilterService
       entity: 'Conversation',
       table_name: 'conversations'
     }
+  end
+
+  def use_ruby_evaluation?
+    @rule.conditions.any? do |cond|
+      %w[greater_than less_than].include?(cond['filter_operator']) || numeric_attribute?(cond)
+    end
+  end
+
+  def numeric_attribute?(query_hash)
+    attribute_key = query_hash['attribute_key']
+    conversation_filter = @conversation_filters[attribute_key]
+    contact_filter = @contact_filters[attribute_key]
+    message_filter = @message_filters[attribute_key]
+
+    filter = conversation_filter || contact_filter || message_filter
+    if filter
+      %w[number integer decimal].include?(filter['data_type'])
+    else
+      custom_attribute_type = query_hash['custom_attribute_type'].presence || 'contact_attribute'
+      definition = @account.custom_attribute_definitions.where(
+        attribute_model: custom_attribute_type
+      ).find_by(attribute_key: attribute_key)
+      definition&.attribute_display_type == 'number'
+    end
+  end
+
+  def evaluate_conditions_in_ruby
+    return true if @rule.conditions.blank?
+
+    result = nil
+    next_operator = nil
+
+    @rule.conditions.each_with_index do |condition, index|
+      cond_with_index = condition.merge('current_index' => index)
+      cond_result = evaluate_condition_in_ruby(cond_with_index)
+
+      if result.nil?
+        result = cond_result
+      else
+        if next_operator == 'OR'
+          result = result || cond_result
+        else
+          result = result && cond_result
+        end
+      end
+
+      next_operator = condition['query_operator']&.upcase
+    end
+
+    result
+  end
+
+  def evaluate_condition_in_ruby(query_hash)
+    attribute_key = query_hash['attribute_key']
+    filter_operator = query_hash['filter_operator']
+    values = query_hash['values'] || []
+
+    if attribute_key == Captain::AutomationConditionService::ATTRIBUTE_KEY
+      return @captain_answers[query_hash['current_index'] || 0] || false
+    end
+
+    if filter_operator == 'attribute_changed'
+      return false if @changed_attributes.blank?
+      changed_attr = @changed_attributes.with_indifferent_access[attribute_key].presence
+      return false if changed_attr.blank?
+      from_values = query_hash['values']&.[]('from') || []
+      to_values = query_hash['values']&.[]('to') || []
+      return from_values.include?(changed_attr[0]) && to_values.include?(changed_attr[1])
+    end
+
+    if attribute_key == 'labels'
+      label_list = @conversation.label_list
+      case filter_operator
+      when 'equal_to'
+        return (values & label_list).any?
+      when 'not_equal_to'
+        return (values & label_list).empty?
+      when 'is_present'
+        return label_list.any?
+      when 'is_not_present'
+        return label_list.empty?
+      else
+        return false
+      end
+    end
+
+    if attribute_key == 'assignee_id' && %w[is_present is_not_present].include?(filter_operator)
+      has_assignee = @conversation.assignee_id.present? || @conversation.ai_assignee_id.present?
+      return filter_operator == 'is_present' ? has_assignee : !has_assignee
+    end
+
+    raw_value = get_attribute_value(query_hash)
+
+    if %w[greater_than less_than].include?(filter_operator)
+      return false if raw_value.nil?
+      attr_val = Float(raw_value) rescue nil
+      return false if attr_val.nil?
+      threshold_val = Float(values.first) rescue nil
+      return false if threshold_val.nil?
+
+      case filter_operator
+      when 'greater_than'
+        return attr_val > threshold_val
+      when 'less_than'
+        return attr_val < threshold_val
+      end
+    end
+
+    case filter_operator
+    when 'equal_to'
+      if raw_value.nil?
+        return values.include?(nil) || values.include?('')
+      end
+      if values.first.present?
+        attr_val = Float(raw_value) rescue nil
+        threshold_val = Float(values.first) rescue nil
+        if !attr_val.nil? && !threshold_val.nil?
+          return attr_val == threshold_val
+        end
+      end
+      if raw_value.is_a?(TrueClass) || raw_value.is_a?(FalseClass)
+        val = values.first
+        val = (val == 'true' || val == true) if val.is_a?(String) || val.is_a?(TrueClass) || val.is_a?(FalseClass)
+        return raw_value == val
+      end
+      return values.map(&:to_s).include?(raw_value.to_s)
+    when 'not_equal_to'
+      if raw_value.nil?
+        return !values.include?(nil) && !values.include?('')
+      end
+      if values.first.present?
+        attr_val = Float(raw_value) rescue nil
+        threshold_val = Float(values.first) rescue nil
+        if !attr_val.nil? && !threshold_val.nil?
+          return attr_val != threshold_val
+        end
+      end
+      if raw_value.is_a?(TrueClass) || raw_value.is_a?(FalseClass)
+        val = values.first
+        val = (val == 'true' || val == true) if val.is_a?(String) || val.is_a?(TrueClass) || val.is_a?(FalseClass)
+        return raw_value != val
+      end
+      return !values.map(&:to_s).include?(raw_value.to_s)
+    when 'contains'
+      return false if raw_value.blank?
+      return values.any? { |v| raw_value.to_s.downcase.include?(v.to_s.downcase) }
+    when 'does_not_contain'
+      return true if raw_value.blank?
+      return values.none? { |v| raw_value.to_s.downcase.include?(v.to_s.downcase) }
+    when 'starts_with'
+      return false if raw_value.blank?
+      return values.any? { |v| raw_value.to_s.downcase.start_with?(v.to_s.downcase) }
+    when 'is_present'
+      return raw_value.present?
+    when 'is_not_present'
+      return raw_value.blank?
+    else
+      false
+    end
+  rescue StandardError => e
+    Rails.logger.error "Error in evaluate_condition_in_ruby: #{e.message}"
+    false
+  end
+
+  def get_attribute_value(query_hash)
+    attribute_key = query_hash['attribute_key']
+    conversation_filter = @conversation_filters[attribute_key]
+    contact_filter = @contact_filters[attribute_key]
+    message_filter = @message_filters[attribute_key]
+
+    if conversation_filter
+      if conversation_filter['attribute_type'] == 'additional_attributes'
+        @conversation.additional_attributes&.[](attribute_key)
+      else
+        @conversation.respond_to?(attribute_key) ? @conversation.send(attribute_key) : @conversation[attribute_key]
+      end
+    elsif contact_filter
+      return nil if @conversation.contact.blank?
+      if contact_filter['attribute_type'] == 'additional_attributes'
+        @conversation.contact.additional_attributes&.[](attribute_key)
+      else
+        @conversation.contact.respond_to?(attribute_key) ? @conversation.contact.send(attribute_key) : @conversation.contact[attribute_key]
+      end
+    elsif message_filter
+      return nil if @options[:message].blank?
+      if message_filter['attribute_type'] == 'standard'
+        @options[:message].respond_to?(attribute_key) ? @options[:message].send(attribute_key) : @options[:message][attribute_key]
+      end
+    else
+      custom_attribute_type = query_hash['custom_attribute_type'].presence || 'contact_attribute'
+      if custom_attribute_type == 'conversation_attribute'
+        @conversation.custom_attributes&.[](attribute_key)
+      else
+        @conversation.contact&.custom_attributes&.[](attribute_key)
+      end
+    end
   end
 
   def base_relation
