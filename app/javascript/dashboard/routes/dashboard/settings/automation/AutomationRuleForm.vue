@@ -23,7 +23,6 @@ import {
   AUTOMATION_ACTION_TYPES,
   CAPTAIN_CONDITION,
   DEFAULT_DELAY_MINUTES,
-  OPERATOR_TYPES_7,
 } from './constants';
 import AutomationRunTypeSelector from './components/AutomationRunTypeSelector.vue';
 import AutomationWaitCondition from './components/AutomationWaitCondition.vue';
@@ -269,10 +268,7 @@ const filterTypes = computed(() => {
     const mappedInputType = INPUT_TYPE_MAP[attr.inputType] || 'plainText';
     const options = props.getConditionDropdownValues(attr.key) || [];
 
-    const isNumeric = attr.attributeDisplayType === 'number' || attr.inputType === 'number' || ['employee_count', 'monthly_revenue'].includes(attr.key);
-    const operatorsList = isNumeric ? OPERATOR_TYPES_7 : (attr.filterOperators || []);
-
-    const filterOperators = operatorsList.map(op => {
+    const filterOperators = (attr.filterOperators || []).map(op => {
       const enriched = operators.value[op.value];
       if (enriched) return enriched;
       return {

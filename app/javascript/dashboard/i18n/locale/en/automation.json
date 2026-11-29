@@ -254,12 +254,5 @@
       "LABELS": "Labels",
       "CAPTAIN": "Captain"
     }
-  },
-  "FILTER": {
-    "OPERATOR_LABELS": {
-      "is_greater_than": "Is greater than",
-      "is_less_than": "Is less than",
-      "equal_to": "Equal to"
-    }
   }
 }
