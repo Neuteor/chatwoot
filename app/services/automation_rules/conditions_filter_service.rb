@@ -59,6 +59,15 @@ class AutomationRules::ConditionsFilterService < FilterService
   end
 
   def apply_filter(query_hash, current_index)
+    operator = query_hash['filter_operator']
+    if %w[is_greater_than is_less_than].include?(operator) || (operator == 'equal_to' && numeric_attribute?(query_hash))
+      result = evaluate_numeric_condition(query_hash)
+      @filter_values["value_#{current_index}"] = result
+      query_operator = query_hash['query_operator']
+      @query_string += " :value_#{current_index} #{query_operator} "
+      return
+    end
+
     conversation_filter = @conversation_filters[query_hash['attribute_key']]
     contact_filter = @contact_filters[query_hash['attribute_key']]
     message_filter = @message_filters[query_hash['attribute_key']]
@@ -210,5 +219,100 @@ class AutomationRules::ConditionsFilterService < FilterService
 
     records = records.where(messages: { id: @options[:message].id }) if @options[:message].present?
     records
+  end
+
+  def numeric_attribute?(query_hash)
+    key = query_hash['attribute_key']
+    return true if %w[employee_count monthly_revenue].include?(key)
+
+    defn = @account.custom_attribute_definitions.find_by(attribute_key: key)
+    return true if defn&.attribute_display_type == 'number'
+
+    raw_val = get_attribute_value(query_hash)
+    threshold_raw = query_hash['values']&.first
+    return false if raw_val.blank? || threshold_raw.blank?
+
+    begin
+      Float(raw_val) && Float(threshold_raw)
+      true
+    rescue ArgumentError, TypeError
+      false
+    end
+  end
+
+  def get_attribute_value(query_hash)
+    key = query_hash['attribute_key']
+    custom_type = query_hash['custom_attribute_type']
+
+    if custom_type.present?
+      if custom_type == 'conversation_attribute'
+        @conversation.custom_attributes&.[](key)
+      elsif custom_type == 'contact_attribute'
+        @conversation.contact&.custom_attributes&.[](key)
+      end
+    else
+      conversation_filter = @conversation_filters[key]
+      contact_filter = @contact_filters[key]
+      message_filter = @message_filters[key]
+
+      if conversation_filter
+        if conversation_filter['attribute_type'] == 'additional_attributes'
+          @conversation.additional_attributes&.[](key)
+        else
+          @conversation.respond_to?(key) ? @conversation.send(key) : nil
+        end
+      elsif contact_filter
+        if contact_filter['attribute_type'] == 'additional_attributes'
+          @conversation.contact&.additional_attributes&.[](key)
+        else
+          @conversation.contact&.respond_to?(key) ? @conversation.contact.send(key) : nil
+        end
+      elsif message_filter
+        msg = @options[:message]
+        if msg
+          if message_filter['attribute_type'] == 'additional_attributes'
+            msg.additional_attributes&.[](key)
+          else
+            msg.respond_to?(key) ? msg.send(key) : nil
+          end
+        end
+      else
+        @conversation.custom_attributes&.[](key) || @conversation.contact&.custom_attributes&.[](key)
+      end
+    end
+  end
+
+  def evaluate_numeric_condition(query_hash)
+    operator = query_hash['filter_operator']
+    return false unless %w[is_greater_than is_less_than equal_to].include?(operator)
+
+    raw_val = get_attribute_value(query_hash)
+    return false if raw_val.blank?
+
+    begin
+      val = Float(raw_val)
+    rescue ArgumentError, TypeError
+      return false
+    end
+
+    threshold_raw = query_hash['values']&.first
+    return false if threshold_raw.blank?
+
+    begin
+      threshold = Float(threshold_raw)
+    rescue ArgumentError, TypeError
+      return false
+    end
+
+    case operator
+    when 'is_greater_than'
+      val > threshold
+    when 'is_less_than'
+      val < threshold
+    when 'equal_to'
+      val == threshold
+    else
+      false
+    end
   end
 end
