@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "chain": "5cc1c2e6-03f2-4dd4-8bc7-466b3d80418c",
+  "seq": 153,
+  "hash": "d91a473f5d12c727d4bb651549bb5bcc587560338b2b854f2fad463e5203c21f",
+  "at": "2026-11-30T09:15:01.460Z",
+  "key": "projects/neuteor-app/locations/us-central1/keyRings/neuteor-receipts/cryptoKeys/ws-5cc1c2e6-03f2-4dd4-8bc7-466b3d80418c/cryptoKeyVersions/1",
+  "signature": "yiH/bgOGDXc2ouiaVnGWOJvSUGx8XjaU0axfuSAyhSZH0NF6TftYfOpyGyf+fVJKOXE80iakFaSlTGLxpo3tBg=="
+}
